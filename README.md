@@ -61,6 +61,36 @@
 | 好的呢，本鱼去查查。 | 本鱼去查查。 |
 | 能具体说说吗？本鱼没听懂。 | 本鱼没听懂。 |
 
+### 判词进记忆（可选，2026-12-08）
+
+默认的 V7.1 只在运行时给「命中的旧对话」插批注；如果想让判词**落到记忆实体里**、下次召回也带着，用 `annotate_mem.py`：
+
+```
+23:00  复盘             → SE/judges.json（判词）
+23:05  annotate_mem.py  → 命中的记忆末尾追加一行：
+                          ［修正参考·别照说，只学口气］参考说法：…（判词：…）
+       ↓
+召回时模型同时看见「当时怎么说」和「更好的说法」
+       ↓
+出口 strip_mem_note / strip_src_labels 把模型学舌抄出来的批注和来源标记抹掉
+```
+
+```bash
+python annotate_mem.py --dry     # 只看会改哪几条
+python annotate_mem.py           # 真改；改前备份到 SE/annotate_bak/<日期>/
+python annotate_mem.py --max 5   # 本次最多批注 5 条（默认 10）
+```
+
+安全点：只追加、永不重写正文；文件里已有「［修正参考」就跳过（幂等）；每次最多 `--max` 条；改前备份；`--dry` 不动文件；`status=弃用` 的判词不再写入。
+
+路径全部可配：`SE_HOME`（判词库所在，默认 `./SE`）、`SE_JUDGES_PATH`、`FEISHU_BOT_HOME`（主程序目录，兼容 `BOT_HOME`）、`SE_MEM_DIR`（记忆目录，兼容 `MEM_DIR`）。
+
+想每天自动跑，就在复盘任务后加一个计划任务（例如 23:00 复盘、23:05 批注）：
+
+```bat
+schtasks /create /tn "SE批注记忆" /tr "D:\你的目录\annotate_mem.bat" /sc DAILY /st 23:05 /f
+```
+
 ---
 
 ## 三、安装（3 步）
@@ -71,6 +101,7 @@
 你的主程序目录/
 ├── main.py
 ├── se_filter.py          ← 从本仓库拷
+├── annotate_mem.py       ← 可选：判词进记忆（见「二、判词进记忆」）
 └── SE/                   ← 从本仓库拷
     ├── evolve.py
     ├── evolve_config.json        （用 evolve_config.example.json 改名）

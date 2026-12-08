@@ -258,6 +258,32 @@ def recent_note(messages, limit: int = 2) -> str:
         return ""
 
 
+# 来源/模态标记会被 7B 学舌（和批注一样），出口统一抹掉。
+#   （妈妈说的）/（外人说的）/（我看到的）/（我听到的）/（语音转写）…
+# 角色名做成常量，接入方按自己的人设改；别写死别家的角色名。
+_MEM_NOTE_RE = re.compile(r"\n?［修正参考[^\n]*\n?", re.S)
+
+
+def strip_mem_note(text: str) -> str:
+    """抹掉模型学舌抄出来的「［修正参考…」整行（记忆里追加的批注）。"""
+    t = str(text or "")
+    return _MEM_NOTE_RE.sub("\n", t) if t else t
+
+
+SRC_LABEL_ROLES = ("本鱼", "老板", "妈妈", "外人")   # ← 接入方自行配置
+
+_SRC_LABEL_RE = re.compile(
+    r"[（(](?:%s)(?:说的|说过)[）)]" % "|".join(re.escape(r) for r in SRC_LABEL_ROLES)
+    + r"|[（(]我(?:看到的|听到的|看过的|听到过)[）)]"
+    + r"|[（(]语音转写[）)]")
+
+
+def strip_src_labels(text: str) -> str:
+    """抹掉来源/模态标记，如（妈妈说的）（语音转写）；不误伤普通括号。"""
+    t = str(text or "")
+    return _SRC_LABEL_RE.sub("", t) if t else t
+
+
 def strip_notes(text: str) -> str:
     """把回复里任何「※ 复盘…」/「（复盘批注…）」抹掉（含 7B 自己伪造的）。抹完只剩标点就返回空。"""
     t = str(text or "")
@@ -279,6 +305,8 @@ def strip_notes(text: str) -> str:
         out = re.sub(r"复盘提醒[^\n]{0,120}", "", out)
     if "该这么说" in out:                              # 只抄了后半截的
         out = _REF_TAIL.sub("", out)
+    out = strip_src_labels(out)                        # 来源/模态标记（批2）
+    out = strip_mem_note(out)                          # 记忆里的「修正参考」批注（批2）
     out = re.sub(r"([（(])\s*[）)]", "", out)          # 空括号
     out = re.sub(r"([，、；;])\s*([。！？!?])", r"\2", out)
     out = re.sub(r"([。！？!?…~～])\s*。", r"\1", out)   # 「活泼就好！。」→「活泼就好！」
@@ -358,6 +386,15 @@ def _self_test() -> int:
         check(strip_notes("（复盘批注/重复：全是批注）") == "", "清洗：整条都是批注 → 返回空")
         check(strip_notes("行吧，本助手知道了。这句该这么说：「嗯，记下了。」") == "行吧，本助手知道了。",
               "清洗：只抄了后半截「该这么说」也抹掉")
+
+        # ---- 出口清洗扩展（批2：来源标记 + 修正参考批注）----
+        check(strip_mem_note("哼。\n［修正参考·别照说，只学口气］参考说法：嗯，记下了。（判词：客服腔）") == "哼。\n",
+              "清洗：抹掉学舌出来的「修正参考」批注整行")
+        check(strip_src_labels("（妈妈说的）你今天很努力") == "你今天很努力", "清洗：抹掉来源角色标记")
+        check(strip_src_labels("（语音转写）明天记得带伞") == "明天记得带伞", "清洗：抹掉语音转写标记")
+        check(strip_src_labels("正常句子（真的）不动括号") == "正常句子（真的）不动括号", "清洗：不误伤普通括号")
+        check(strip_notes("（妈妈说的）本鱼记下了。\n［修正参考·别照说，只学口气］参考说法：嗯。") == "本鱼记下了。",
+              "清洗：strip_notes 串起来源标记与修正参考")
     finally:
         RULES_PATH = old
         JUDGES_PATH = old_j
